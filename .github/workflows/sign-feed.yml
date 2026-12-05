@@ -1,0 +1,57 @@
+name: Sign endpoints feed (F6)
+
+# F6: sign endpoints.json with the Ed25519 feed-signing key so the
+# Phoenix app can verify the feed before trusting it. The private key
+# lives ONLY as the FEED_SIGNING_KEY repo secret (never in code).
+# The public key is embedded in the Phoenix Pro app (May has it).
+# Signature: endpoints.json.sig (base64, 64-byte Ed25519 signature
+# over the exact bytes of endpoints.json).
+#
+# Trigger: whenever endpoints.json changes on main/master (Hsu uploads
+# EPs from the scanner app), plus manual dispatch. The workflow commits
+# ONLY endpoints.json.sig, so it cannot re-trigger itself (paths filter
+# is endpoints.json only). If the signature is missing/invalid, the app
+# falls back to the bundled trio — signing must never break the feed.
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'endpoints.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    name: Sign endpoints.json
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install cryptography
+        run: pip install cryptography
+
+      - name: Sign endpoints.json
+        env:
+          FEED_SIGNING_KEY_PEM: ${{ secrets.FEED_SIGNING_KEY }}
+        run: python3 .github/scripts/sign_feed.py endpoints.json
+
+      - name: Commit signature if changed
+        run: |
+          if git diff --quiet -- endpoints.json.sig; then
+            echo "Signature unchanged — nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add endpoints.json.sig
+          git commit -m "Sign endpoints.json (F6 feed signature)"
+          git push
