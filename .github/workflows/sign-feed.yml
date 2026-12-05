@@ -46,7 +46,9 @@ jobs:
 
       - name: Commit signature if changed
         run: |
-          if git diff --quiet -- endpoints.json.sig; then
+          # git status --porcelain sees BOTH modified tracked files AND new
+          # untracked files (git diff --quiet misses a brand-new .sig).
+          if [ -z "$(git status --porcelain -- endpoints.json.sig)" ]; then
             echo "Signature unchanged — nothing to commit."
             exit 0
           fi
